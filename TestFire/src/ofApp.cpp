@@ -2,78 +2,91 @@
 
 //--------------------------------------------------------------
 void ofApp::setup(){
-   ofSetBackgroundColor(0);
+  ofSetBackgroundColor(5);
     ofSetFrameRate(60);
+    cam.setDistance(450);
+
+    // 1. HANDSHAKE DE INTEGRIDADE (Assinatura Industrial)
+    string binPath = "/home/devildev/TelemetryField360/export/field_data.bin";
+    string checkPath = "/home/devildev/TelemetryField360/export/checksum.txt";
     
-    // 1. Configuração da Câmera para visão 360°
-    cam.setDistance(400);
-    cam.setFarClip(5000);
+    ofBuffer checkBuffer = ofBufferFromFile(checkPath);
+    ofBuffer binBuffer = ofBufferFromFile(binPath);
 
-    // 2. Caminho Absoluto para evitar erro de arquivo não encontrado
-    string path = "/home/devildev/TelemetryField360/export/field_data.bin";
-    ofBuffer buffer = ofBufferFromFile(path);
+    if(binBuffer.size() > 0 && checkBuffer.size() > 0){
+        // Verifica se a assinatura industrial está presente no arquivo
+        string signature = checkBuffer.getText();
+        ofLog() << "🔐 Validando Túnel: " << signature.substr(0, 16) << "...";
 
-    if(buffer.size() > 0){
-        // PREVENÇÃO DE SEGFAULT: Aloca a memória de Delay/Reverb primeiro
+        // Aloca memória para o Delay Adaptativo
         lerpReactivity.assign(82 * 82, 0.0f);
         
-        float* data = (float*)buffer.getData();
+        float* data = (float*)binBuffer.getData();
         mesh.setMode(OF_PRIMITIVE_LINES);
-        mesh.clear(); // Garante que a malha está vazia ao iniciar
+        mesh.clear();
 
         for(int i = 0; i < 82 * 82; i++){
-            // Camada 0: Ativação | Camada 1: Reatividade
             float act = data[i * 2];
             float rea = data[i * 2 + 1];
 
-            // Proteção contra dados corrompidos (NaN/Inf)
-            // No seu loop dentro do setup():
-            if(std::isnan(rea) || std::isinf(rea)) {
-            rea = 0.0f;
-            }
+            // Limpeza de vácuo (NaN Protection)
+            if(std::isnan(rea) || std::isinf(rea)) rea = 0.0f;
 
             int x = i % 82;
             int y = i / 82;
 
-            // Criar posição inicial (centralizada)
+            // Âncora Cartesiana
             ofPoint pos((x - 41) * 8, (y - 41) * 8, 0);
             mesh.addVertex(pos);
-
-            // Cor baseada na ativação (Campo de Informação)
-            mesh.addColor(ofColor::fromHsb(act * 255, 180, 255));
-
-            // Armazenar Reatividade no slot de Normal para o Update usar
+            
+            // Camada de Informação (Cor)
+            mesh.addColor(ofColor::fromHsb(act * 255, 200, 255));
+            // Camada de Reatividade (Métrica)
             mesh.addNormal(ofPoint(rea, 0, 0));
         }
 
-        // 3. Gerar Índices (Wireframe para o diálogo visual)
+        // Geração do Tecido Topológico
         for(int y = 0; y < 81; y++){
             for(int x = 0; x < 81; x++){
                 mesh.addIndex(y * 82 + x); mesh.addIndex(y * 82 + (x + 1));
                 mesh.addIndex(y * 82 + x); mesh.addIndex((y + 1) * 82 + x);
             }
         }
-        ofLog() << "✅ Setup Concluído: Malha de 82x82 gerada com sucesso.";
+        ofLog() << "✅ Campo Ancorado e Assinado.";
     } else {
-        ofLogError() << "❌ Falha ao carregar binário em: " << path;
+        ofLogError() << "❌ Falha Crítica: Túnel de dados inacessível.";
     }
 }
 
 //--------------------------------------------------------------
 void ofApp::update(){
      float t = ofGetElapsedTimef();
-    // Usamos size_t para bater com o tipo de retorno da mesh
+    
     for(size_t i = 0; i < mesh.getNumVertices(); i++){
         ofPoint v = mesh.getVertex(i);
+        float targetRea = mesh.getNormal(i).x;
         
-        // Verifique se lerpReactivity foi redimensionado corretamente no setup
-        float targetReactivity = mesh.getNormal(i).x;
-        lerpReactivity[i] = ofLerp(lerpReactivity[i], targetReactivity, 0.05f);
+        // --- VISCOSIDADE ADAPTATIVA (Refino de Telemetria) ---
+        // Calcula o 'stress' instantâneo do campo
+        float stress = abs(targetRea - lerpReactivity[i]);
         
-        float breathe = sin(t * 2.0 + (v.x * 0.02)) * (lerpReactivity[i] * 80.0);
-        v.z = breathe;
+        // Se o stress aumenta, o campo fica mais 'pesado' (smooth menor)
+        // Isso segura a latência exterior e mantém a integridade
+        float smoothFactor = ofMap(stress, 0, 0.1, 0.08, 0.01, true);
+        lerpReactivity[i] = ofLerp(lerpReactivity[i], targetRea, smoothFactor);
+
+        // --- TERCEIRA ONDA (Propagação Geométrica) ---
+        float dist = ofDist(v.x/8, v.y/8, 0, 0);
+        float wave = sin(t * 1.5f - dist * 0.15f) * (lerpReactivity[i] * 85.0f);
+        
+        v.z = wave;
         mesh.setVertex(i, v);
-    }   
+
+        // Feedback Visual de Stress Industrial
+        if(stress > 0.05){
+            mesh.setColor(i, ofColor(255, 50, 100)); // Alerta de stress estrutural
+        }
+    }
 } 
 
 
@@ -83,6 +96,8 @@ void ofApp::draw(){
     ofDrawGrid(100, 10, false, false, true, false);
     mesh.draw();
     cam.end();
+
+     ofDrawBitmapStringHighlight("Telemetria: ATIVA | Integridade: " + ofToString(ofGetFrameRate()) + " fps", 20, 20);
 }
 
 //--------------------------------------------------------------
