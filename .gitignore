@@ -1,0 +1,21 @@
+
+# MXNet / Python
+__pycache__/
+*.pyc
+venv/
+
+# Binários de Telemetria (Opcional: ignore se for muito grande)
+# export/*.bin
+# export/*.params
+
+# openFrameworks
+bin/
+obj/
+*.so
+*.dylib
+*.exe
+*.app
+.vscode/
+
+# Logs de Erro
+*.log
